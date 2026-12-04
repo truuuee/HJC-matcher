@@ -23,7 +23,15 @@
     "OTTIN": "오틴",
     "LAWIN": "라윈",
     "BRELS": "블레스",
-    "KRAKEN": "크라켄"
+    "KRAKEN": "크라켄",
+    "GRAPE": "그레이프",
+    "TAMI": "타미",
+    "BYRON": "바이런",
+    "DESTO": "데스토",
+    "KUZ": "쿠즈",
+    "EPEN": "에펜",
+    "SLITE": "슬라이트",
+    "BICOM": "비콤"
   },
   "color_synonyms": {
     "앤그레이": "엔그레이",

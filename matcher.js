@@ -56,12 +56,13 @@
   ];
 
   const GENERIC_WORDS = new Set([
-    'HJC', '헬멧', 'MC', 'V2', 'CARBON', '카본', '솔리드', 'SOLID', '세미', '플랫', '블랙',
+    'HJC', '헬멧', 'RPHA', '알파', 'MC', 'V2', 'CARBON', '카본', '솔리드', 'SOLID', '세미', '플랫', '블랙',
     '화이트', '펄', '메탈', '엔', '그레이', '딥', '레드', '그린', '옐로우', '매트', '티타늄',
     '풀페이스', '오픈페이스', '시스템', '제트', '오프로드', '모토크로스', '바이크', '오토바이'
   ]);
 
   const SIZES_PATTERN = '(3XS|2XS|XS|S|M|L|XL|2XL|3XL|4XL)';
+  const SIZE_TOKEN_RE = new RegExp('^' + SIZES_PATTERN + '$', 'i');
   const END_SIZE_RE = new RegExp('\\s+' + SIZES_PATTERN + '\\s*$', 'i');
   const START_SIZE_RE = new RegExp('^\\s*' + SIZES_PATTERN + '(?![A-Z0-9])', 'i');
   const SHIELD_CODE_BRACKET_RE = /\[(HJ-\d+[A-Z]?|XD-\d+)\]/i;
@@ -206,6 +207,29 @@
     return t.replace(/[\s/\.\-\(\)\[\],]/g, '');
   }
 
+  function extractAliasWordGroups(aliases, model, models, baseWords, koWords) {
+    if (!Array.isArray(aliases) || aliases.length === 0) return [];
+    const seenKeys = new Set();
+    const keyOf = (arr) => arr.join('|');
+    if (Array.isArray(baseWords) && baseWords.length > 0) seenKeys.add(keyOf(baseWords));
+    if (Array.isArray(koWords) && koWords.length > 0) seenKeys.add(keyOf(koWords));
+
+    const groups = [];
+    for (const rawAlias of aliases) {
+      const s = String(rawAlias || '').trim();
+      if (!s) continue;
+      // 전체 조합명(예: "V10 (GRAPE) [MC21 (L)]")은 제외하고 순수 디자인 별칭만 추출
+      if (/[\(\)\[\]]/.test(s)) continue;
+      const words = extractWords(canon(s), model, models).filter(w => !SIZE_TOKEN_RE.test(w));
+      if (words.length === 0) continue;
+      const k = keyOf(words);
+      if (seenKeys.has(k)) continue;
+      seenKeys.add(k);
+      groups.push(words);
+    }
+    return groups;
+  }
+
   function keywordScore(base, name, config) {
     const c = cn(name, config);
     const calc = (words) => {
@@ -216,9 +240,14 @@
       }
       return hits / words.length;
     };
-    const engScore = calc(base.words);
-    const koScore = calc(base.koWords);
-    return Math.max(engScore, koScore);
+    let best = Math.max(calc(base.words), calc(base.koWords));
+    if (Array.isArray(base.aliasWordGroups)) {
+      for (const grp of base.aliasWordGroups) {
+        const sc = calc(grp);
+        if (sc > best) best = sc;
+      }
+    }
+    return best;
   }
 
   // Python difflib.SequenceMatcher.ratio() 근사 구현 (LCS 기반 유사도)
@@ -345,12 +374,65 @@
 
     const bases = Array.from(baseMap.values()).map(b => {
       b.aliases = Array.from(b.aliases);
+      b.aliasWordGroups = b.solid
+        ? []
+        : extractAliasWordGroups(b.aliases, b.model, models, b.words, b.koWords);
       return b;
     });
     const basesByModel = new Map();
     for (const b of bases) {
       if (!basesByModel.has(b.model)) basesByModel.set(b.model, []);
       basesByModel.get(b.model).push(b);
+    }
+
+    // 재고 데이터 내 타 품목 정식명이 별칭으로 잘못 혼입된 예외 케이스 방어 정제
+    for (const modelBases of basesByModel.values()) {
+      const ownWordKeyToBases = new Map();
+      for (const b of modelBases) {
+        if (b.solid || b.words.length === 0) continue;
+        const wk = b.words.join('|');
+        if (!ownWordKeyToBases.has(wk)) ownWordKeyToBases.set(wk, []);
+        ownWordKeyToBases.get(wk).push(b);
+      }
+
+      const contaminatedBases = new Set();
+      for (const b of modelBases) {
+        if (!b.aliasWordGroups || b.aliasWordGroups.length === 0) continue;
+        const ownKey = b.words.join('|');
+        const ownSet = new Set(b.words);
+        const filtered = [];
+        for (const grp of b.aliasWordGroups) {
+          const gk = grp.join('|');
+          const owners = ownWordKeyToBases.get(gk);
+          const ownedByOther = owners && owners.some(o => o !== b && o.words.join('|') !== ownKey);
+          const allInOwn = grp.every(w => ownSet.has(w));
+          if (ownedByOther && !allInOwn) {
+            contaminatedBases.add(b);
+            continue;
+          }
+          filtered.push(grp);
+        }
+        b.aliasWordGroups = filtered;
+      }
+
+      // 타 품목 정식명이 혼입됐던 품목은 동일 (model, MC) 타 품목과 겹치는 영문 별칭도 함께 제거
+      if (contaminatedBases.size > 0) {
+        for (const b of contaminatedBases) {
+          if (!b.mc || !b.aliasWordGroups || b.aliasWordGroups.length === 0) continue;
+          const ownSet = new Set(b.words);
+          const peers = modelBases.filter(o =>
+            o !== b && !contaminatedBases.has(o) && o.mc &&
+            o.mc[0] === b.mc[0] && o.mc[1] === b.mc[1] &&
+            !o.words.some(w => ownSet.has(w))
+          );
+          if (peers.length === 0) continue;
+          const peerAliasKeys = new Set();
+          for (const p of peers) {
+            for (const pg of (p.aliasWordGroups || [])) peerAliasKeys.add(pg.join('|'));
+          }
+          b.aliasWordGroups = b.aliasWordGroups.filter(grp => !peerAliasKeys.has(grp.join('|')));
+        }
+      }
     }
 
     return {
@@ -430,8 +512,9 @@
       const kw = keywordScore(b, productName, config);
       pts += Math.round(40 * kw);
 
-      // 키워드 유사 일치 (difflib >= 0.8, 영문 words 및 국문 koWords 중 높은 점수 채택)
-      if (nameWords.length > 0 && (b.words.length > 0 || (b.koWords && b.koWords.length > 0))) {
+      // 키워드 유사 일치 (difflib >= 0.8, 영문 words · 국문 koWords · 재고 별칭 aliasWordGroups 중 높은 점수 채택)
+      const hasAliasGroups = Array.isArray(b.aliasWordGroups) && b.aliasWordGroups.length > 0;
+      if (nameWords.length > 0 && (b.words.length > 0 || (b.koWords && b.koWords.length > 0) || hasAliasGroups)) {
         const calcSimRatio = (wordList) => {
           if (!wordList || wordList.length === 0) return 0;
           let sum = 0;
@@ -449,7 +532,13 @@
           }
           return sum / wordList.length;
         };
-        const simRatio = Math.max(calcSimRatio(b.words), calcSimRatio(b.koWords));
+        let simRatio = Math.max(calcSimRatio(b.words), calcSimRatio(b.koWords));
+        if (hasAliasGroups) {
+          for (const grp of b.aliasWordGroups) {
+            const r = calcSimRatio(grp);
+            if (r > simRatio) simRatio = r;
+          }
+        }
         pts += Math.round(20 * simRatio);
       }
 
