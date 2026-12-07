@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>HJC 멀티채널 재고 매칭 · 일괄수정 시스템 v3.0</title>
+  <title>HJC 멀티채널 재고 매칭 · 일괄수정 시스템 v3.0.6</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
@@ -21,7 +21,8 @@
         <div class="brand-section">
           <div class="brand-badge" id="brandBadge">HJC MULTI-CHANNEL</div>
           <div>
-            <h1 class="app-title">멀티채널 재고 매칭 · 일괄수정 프로그램 <span class="version-badge" id="appVersionBadge">v3.0</span></h1>
+            <h1 class="app-title">멀티채널 재고 매칭 · 일괄수정 프로그램 <span class="version-badge" id="appVersionBadge">v3.0.6</span>
+            </h1>
             <p class="app-subtitle">카페24 · 네이버 스마트스토어 · 쿠팡 통합 지원 · 브라우저 내 100% 로컬 처리</p>
           </div>
         </div>
@@ -107,7 +108,8 @@
 
       <!-- 카페24 전용 규칙 안내 바 -->
       <div id="auxCafe24Bar" class="channel-aux-bar">
-        <span>📌 <strong>카페24 자동 규칙</strong>: 모든 품목의 <code>품절표시 사용</code> 컬럼을 무조건 <code>'T'</code>로 지정 · 동일 상품코드 <code>총 재고량</code> 자동 합산 · 1,000행 초과 시 1,000행 단위 분할 ZIP 생성</span>
+        <span>📌 <strong>카페24 자동 규칙</strong>: 모든 품목의 <code>품절표시 사용</code> 컬럼을 무조건 <code>'T'</code>로 지정 · 동일 상품코드
+          <code>총 재고량</code> 자동 합산 · 1,000행 초과 시 1,000행 단위 분할 ZIP 생성</span>
       </div>
 
       <!-- 쿠팡 전용 옵션 바 -->
@@ -243,7 +245,8 @@
               👁️ 노출상품명 상이 <span class="tab-badge badge-warn" id="badgeDisplayDiff">0</span>
             </button>
             <button class="tab-btn" data-tab="drops">
-              <span id="tabBtnDropsLabel">⚠️ 재고 대폭감소</span> <span class="tab-badge badge-danger" id="badgeDrops">0</span>
+              <span id="tabBtnDropsLabel">⚠️ 재고 대폭감소</span> <span class="tab-badge badge-danger"
+                id="badgeDrops">0</span>
             </button>
             <button class="tab-btn" data-tab="manual">
               📝 수동 매핑 내역 <span class="tab-badge badge-info" id="badgeManual">0</span>
@@ -270,7 +273,8 @@
               미매칭·추정 매칭·사이즈 없음 항목을 모았습니다. 추천 후보를 클릭하거나 <strong>직접 검색</strong>으로 확정하면 현재 채널의 독립 매핑에 저장되고 즉시 재계산됩니다.
             </div>
             <div class="pane-actions">
-              <button id="undoActionBtn" class="btn btn-secondary btn-sm hidden" title="직전 매핑/해제 작업을 이전 상태로 되돌립니다">↩️ 방금 작업 되돌리기</button>
+              <button id="undoActionBtn" class="btn btn-secondary btn-sm hidden" title="직전 매핑/해제 작업을 이전 상태로 되돌립니다">↩️ 방금
+                작업 되돌리기</button>
               <button id="bulkConfirmSizesBtn" class="btn btn-success btn-sm hidden">✅ '사이즈 없음' 0건 일괄 확인 완료</button>
             </div>
           </div>
@@ -360,7 +364,8 @@
           <div class="pane-notice warn-notice">
             <div>
               <strong>👁️ 쿠팡 타 상품 노출 감지 목록 (업체 등록 상품명 vs 쿠팡 노출 상품명)</strong><br>
-              매칭은 <strong>업체 등록 상품명(H열)</strong>을 우선 적용했습니다. 단순 문구 차이는 제외하고 <strong>다른 헬멧(모델·디자인·MC코드)이나 다른 파츠·브랜드로 노출 중인 항목만</strong> 표시합니다. (검토표 엑셀 <code>노출상품명 상이</code> 시트에도 동일하게 저장됩니다.)
+              매칭은 <strong>업체 등록 상품명(H열)</strong>을 우선 적용했습니다. 단순 문구 차이는 제외하고 <strong>다른 헬멧(모델·디자인·MC코드)이나 다른 파츠·브랜드로 노출
+                중인 항목만</strong> 표시합니다. (검토표 엑셀 <code>노출상품명 상이</code> 시트에도 동일하게 저장됩니다.)
             </div>
           </div>
           <div class="table-wrapper">
@@ -385,7 +390,8 @@
           <div class="pane-notice warn-notice">
             <div>
               <strong id="dropsNoticeTitle">⚠️ 재고 대폭 감소 상품 주의 안내</strong><br>
-              <span id="dropsNoticeDesc">재고가 기존 대비 크게 감소(<span id="dropThresholdLabel">50</span>% 이상)한 상품입니다. 품절 및 출고 가능 수량을 사전 점검하세요.</span>
+              <span id="dropsNoticeDesc">재고가 기존 대비 크게 감소(<span id="dropThresholdLabel">50</span>% 이상)한 상품입니다. 품절 및 출고 가능
+                수량을 사전 점검하세요.</span>
             </div>
             <button id="copyDropNosBtn" class="btn btn-secondary btn-sm">📋 상품코드 일괄 복사</button>
           </div>

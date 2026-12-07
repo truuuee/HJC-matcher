@@ -178,7 +178,14 @@
 
   function extractWords(text, model, models) {
     const modelSet = new Set(models);
-    const raw = String(text || '').match(/[가-힣A-Za-z0-9]{2,}/g) || [];
+    // 하이픈 포함 모델명(FG-JET, CH-5, CL-33, IS-2 등)이 개별 영문 토큰('FG', 'JET')으로 쪼개져 남지 않도록 사전 제거
+    let cleaned = String(text || '').toUpperCase();
+    for (const m of modelSet) {
+      if (m && m.includes('-')) {
+        cleaned = cleaned.replace(new RegExp('(?<![A-Z0-9])' + escapeRegex(m) + '(?![A-Z0-9])', 'gi'), ' ');
+      }
+    }
+    const raw = cleaned.match(/[가-힣A-Za-z0-9]{2,}/g) || [];
     const out = [];
     const seen = new Set();
     for (const w of raw) {
@@ -1787,6 +1794,82 @@
     return `${productName} ${hint}`.trim();
   }
 
+  /**
+   * 복합 옵션 헬멧용 옵션 최우선 매칭 문자열 구성
+   * - 상품명에서는 모델명·V2·카본 뼈대만 추출하고, 옵션의 색상·MC코드·디자인명을 우선 반영
+   * - 상품명 대표 색상(예: "매트 블랙")이나 대표 MC코드가 옵션 색상(예: "엔그레이", "펄 화이트")을 덮어쓰는 현상 방지
+   */
+  function buildOptionFocusedName(productName, designPart, index, config) {
+    const hint = String(designPart || '').trim();
+    if (!hint) return '';
+    const model = modelOf(hint, index.models) || modelOf(productName, index.models);
+    if (!model) return '';
+    const prodFlags = flagsOf(productName, config);
+    const optFlags = flagsOf(hint, config);
+    const v2 = prodFlags.v2 || optFlags.v2;
+    const carb = prodFlags.carb || optFlags.carb;
+    const parts = ['HJC 헬멧', model];
+    if (v2) parts.push('V2');
+    if (carb && !compact(hint, config).includes('카본')) parts.push('카본');
+    if (!mcOf(hint) && colorOf(hint, config) !== null && !compact(hint, config).includes('솔리드')) {
+      parts.push('솔리드');
+    }
+    parts.push(hint);
+    return parts.join(' ').trim();
+  }
+
+  /**
+   * 복합 옵션/노출옵션 헬멧 매칭 (1순위: 옵션 색상·MC코드·디자인 우선 → 2순위: 상품명 보조 폴백)
+   */
+  function findHelmetGroupWithOption(productName, designPart, index, config, extra = {}) {
+    const hint = String(designPart || '').trim();
+    const productNo = extra.productNo || '__opt__';
+    const sellerCode = extra.sellerCode || '';
+    const sellerBarcode = extra.sellerBarcode || '';
+
+    if (hint) {
+      const focusedName = buildOptionFocusedName(productName, hint, index, config);
+      const optHasColor = colorOf(hint, config) !== null;
+      const optHasMc = mcOf(hint) !== null;
+
+      if (focusedName) {
+        const optGrp = findHelmetGroup({
+          productNo,
+          productName: focusedName,
+          sellerCode,
+          sellerBarcode
+        }, index, config);
+
+        if ((optGrp.bases || []).length > 0) {
+          return optGrp;
+        }
+        // 옵션에 명확한 색상이 지정되었는데 매칭 실패 시, 상품명의 다른 대표 색상으로 오매칭되는 폴백 차단
+        if (optHasColor && !optHasMc) {
+          return optGrp;
+        }
+      }
+
+      // 2순위 폴백: 상품명 보조 정보 활용 (예: '카본 유광/무광' → 상품명 '블랙' 필요, 옵션 'MC21' 단독 → 상품명 디자인명 필요)
+      const baseProd = optHasMc
+        ? String(productName || '').replace(/MC\s?\d+[A-Z]*/gi, ' ').replace(/\s+/g, ' ').trim()
+        : productName;
+      const combinedName = augmentDesignHint(baseProd, hint);
+      return findHelmetGroup({
+        productNo,
+        productName: combinedName,
+        sellerCode,
+        sellerBarcode
+      }, index, config);
+    }
+
+    return findHelmetGroup({
+      productNo,
+      productName,
+      sellerCode,
+      sellerBarcode
+    }, index, config);
+  }
+
   function normalizeForDisplayCompare(str) {
     return String(str || '')
       .toUpperCase()
@@ -1824,8 +1907,27 @@
     let reason = '';
 
     if (category === 'helmet') {
-      const dispForMatch = (dispRaw.includes('무광') && dispRaw.includes('블랙')) ? `${dispRaw} 매트블랙` : dispRaw;
-      const dispGrp = findHelmetGroup({ productNo: '__disp__', productName: dispForMatch }, index, cfg);
+      const dispCoreForMatch = (dispCore.includes('무광') && dispCore.includes('블랙')) ? `${dispCore} 매트블랙` : dispCore;
+      // 쿠팡 노출상품명 꼬리에 자동 부여되는 색상 필터 속성("블랙계열", "멀티(혼합)컬러") 및 괄호 없는 치수("57-58") 제거
+      const cleanedDispTail = dispOptTail
+        .replace(/[가-힣]+계열/g, ' ')
+        .replace(/멀티\s*\(?\s*혼합\s*\)?\s*컬러/g, ' ')
+        .replace(/\b\d{2}\s*[-~]\s*\d{2}\s*(?:cm)?\b/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const dispOptInfo = cleanedDispTail ? extractSizeAndDesign(cleanedDispTail) : { size: null, designPart: '' };
+      let dispOptDesign = dispOptInfo.designPart;
+      // 그래픽 헬멧(dispCore에 이미 MC코드 존재)의 꼬리에 MC코드 없이 단순 색상명(", 화이트" 등)만 붙은 경우
+      // 쿠팡 대표색상 속성이므로 단색 솔리드 옵션으로 덮어쓰지 않음
+      if (dispOptDesign && mcOf(dispCore) && !mcOf(dispOptDesign) && colorOf(dispOptDesign, cfg) !== null) {
+        dispOptDesign = '';
+      }
+      const dispGrp = dispOptDesign
+        ? findHelmetGroupWithOption(dispCoreForMatch, dispOptDesign, index, cfg, { productNo: '__disp__' })
+        : findHelmetGroup({
+            productNo: '__disp__',
+            productName: (dispRaw.includes('무광') && dispRaw.includes('블랙')) ? `${dispRaw} 매트블랙` : dispRaw
+          }, index, cfg);
       dispMatchedNames = (dispGrp.bases || []).map(b => b.name);
 
       const regSet = new Set(regMatchedNames);
@@ -1848,9 +1950,9 @@
         reason = `모델명 상이 (등록: ${regModel} vs 노출: ${dispModel})`;
       }
 
-      // 3) MC코드 불일치 (예: MC21 vs MC5)
-      const regMc = mcOf(regFull);
-      const dispMc = mcOf(dispRaw);
+      // 3) MC코드 불일치 (예: MC21 vs MC5 — 옵션 영역의 MC코드를 상품명보다 우선)
+      const regMc = mcOf(optName) || mcOf(regName);
+      const dispMc = mcOf(dispOptTail) || mcOf(dispCore);
       if (!severity && regMc && dispMc) {
         const numDiff = regMc[0] !== dispMc[0];
         const sufDiff = Boolean(regMc[1] && dispMc[1] && regMc[1] !== dispMc[1]);
@@ -2223,13 +2325,11 @@
                 }
               }
               if (!grp) {
-                const combinedName = augmentDesignHint(cleanPname, optInfo.designPart);
-                grp = findHelmetGroup({
+                grp = findHelmetGroupWithOption(cleanPname, optInfo.designPart, index, cfg, {
                   productNo: '__opt__',
-                  productName: combinedName,
                   sellerCode: it.itemSellerCode || '',
                   sellerBarcode: it.sellerBarcode || ''
-                }, index, cfg);
+                });
               }
               for (const ac of grp.aliasCandidates || []) {
                 const ak = `${ac.from}=>${ac.to}`;
@@ -2287,6 +2387,9 @@
 
             if ((bases.length === 0 || grp.isEstimate) && !designGroupQueueEmitted.has(dKey)) {
               designGroupQueueEmitted.add(dKey);
+              const candQuery = (optInfo.designPart && colorOf(optInfo.designPart, cfg) !== null)
+                ? (buildOptionFocusedName(cleanPname, optInfo.designPart, index, cfg) || augmentDesignHint(cleanPname, optInfo.designPart))
+                : augmentDesignHint(cleanPname, optInfo.designPart);
               reviewQueue.push({
                 queueType: bases.length === 0 ? (grp.isNewModel ? '재고 미등록 신제품' : '매칭 실패') : '저신뢰 매칭',
                 productNo: pno,
@@ -2295,7 +2398,7 @@
                 optionValue: dKey,
                 reason: `${grp.method} (옵션 그룹: ${dKey})`,
                 currentAction: bases.length === 0 ? '기존 재고 유지' : '추정 계산 반영',
-                candidates: rankHelmetCandidates(augmentDesignHint(cleanPname, optInfo.designPart), index, cfg, 3)
+                candidates: rankHelmetCandidates(candQuery, index, cfg, 3)
               });
             }
           }
@@ -2500,7 +2603,12 @@
               matchedBaseNames: (entry.grp.bases || []).map(b => b.name),
               reason: `매칭됨(${matchedNames}) / 미존재 사이즈: ${entry.missingSizes.join(', ')}`,
               currentAction: '0 처리 (주의)',
-              candidates: rankHelmetCandidates(augmentDesignHint(cleanPname, dKey), index, cfg, 3)
+              candidates: rankHelmetCandidates(
+                (dKey && colorOf(dKey, cfg) !== null && buildOptionFocusedName(cleanPname, dKey, index, cfg)) || augmentDesignHint(cleanPname, dKey),
+                index,
+                cfg,
+                3
+              )
             });
           }
         }
