@@ -13,7 +13,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const APP_VERSION = '3.0';
+  const APP_VERSION = '3.07';
   const STORAGE_KEY = 'hjc_multichannel_matcher_config_v3';
   const LEGACY_STORAGE_KEY = 'hjc_smartstore_matcher_config_v1';
   const CHANNELS = ['cafe24', 'smartstore', 'coupang'];

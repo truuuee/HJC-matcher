@@ -27,6 +27,7 @@
 
   const BASE_REPL_HEAD = [
     ['SEMIFLAT', '세미플랫'],
+    ['세미플렛', '세미플랫'],
     ['METALLICBLUE', '메탈릭블루'],
     ['METALBLACK', '메탈블랙'],
     ['PEARLWHITE', '펄화이트'],
@@ -35,18 +36,31 @@
     ['앤그레이', '엔그레이'],
     ['NGRAY', '엔그레이'],
     ['NGREY', '엔그레이'],
+    ['N그레이', '엔그레이'],
+    ['MATTECARBON', '카본매트블랙'],
+    ['MATTCARBON', '카본매트블랙'],
+    ['매트카본', '카본매트블랙'],
     ['MATTEBLACK', '매트블랙'],
+    ['MATTBLACK', '매트블랙'],
     ['DEEPGREEN', '딥그린'],
     ['DEEPRED', '딥레드'],
     ['DEEPYELLOW', '딥옐로우'],
     ['FLUORESCENTGREEN', '플루오리센트그린'],
+    ['플루오레센트', '플루오리센트'],
     ['러버톤무광블랙', '플랫블랙'],
     ['러버톤플랫블랙', '플랫블랙'],
     ['FLATBLACK', '플랫블랙'],
     ['무광블랙', '매트블랙'],
+    ['블랙무광', '매트블랙'],
     ['TITANIUM', '티타늄'],
     ['SANDBEIGE', '샌드베이지']
   ];
+
+  const BUILTIN_ALIASES = {
+    '알리아': '아리아',
+    '엘돈': '엘던',
+    '레플리가': '레플리카'
+  };
 
   const BASE_REPL_TAIL = [
     ['CARBON', '카본'],
@@ -61,7 +75,18 @@
     '풀페이스', '오픈페이스', '시스템', '제트', '오프로드', '모토크로스', '바이크', '오토바이'
   ]);
 
-  const SIZES_PATTERN = '(3XS|2XS|XS|S|M|L|XL|2XL|3XL|4XL)';
+  const SIZES_PATTERN = '(4XL|3XL|2XL|XXXXL|XXXL|XXL|XL|3XS|2XS|XXXS|XXS|XS|S|M|L)';
+  const SIZE_ALIAS_MAP = {
+    XXXXL: '4XL',
+    XXXL: '3XL',
+    XXL: '2XL',
+    XXXS: '3XS',
+    XXS: '2XS'
+  };
+  function normalizeSizeToken(sz) {
+    const u = String(sz || '').trim().toUpperCase();
+    return SIZE_ALIAS_MAP[u] || u;
+  }
   const SIZE_TOKEN_RE = new RegExp('^' + SIZES_PATTERN + '$', 'i');
   const END_SIZE_RE = new RegExp('\\s+' + SIZES_PATTERN + '\\s*$', 'i');
   const START_SIZE_RE = new RegExp('^\\s*' + SIZES_PATTERN + '(?![A-Z0-9])', 'i');
@@ -79,11 +104,19 @@
     t = t.replace(/RPHA\s*(\d+)/g, '알파$1');
     t = t.replace(/알파\s*(\d+)/g, '알파$1');
     t = t.replace(/90 S/g, '90S');
+    t = t.replace(/(?<![A-Z0-9])FG\s*JET(?![A-Z0-9])/g, 'FG-JET');
+    t = t.replace(/(?<![A-Z0-9])CH\s*(\d+)(?![A-Z0-9])/g, 'CH-$1');
+    t = t.replace(/(?<![A-Z0-9])CL\s*(\d+)(?![A-Z0-9])/g, 'CL-$1');
+    t = t.replace(/(?<![A-Z0-9])(?:IS|LS)\s*-?\s*2(?![A-Z0-9])/g, 'IS-2');
     return t;
   }
 
   function compact(s, config) {
-    let t = canon(s).replace(/[\s/\.\(\)\[\],]/g, '');
+    let pre = canon(s);
+    // 독립 표기 'SF 블랙', 'SF 티타늄'은 세미플랫 색상으로 정규화 (MC5SF 등과 충돌 방지)
+    pre = pre.replace(/(?<![A-Z0-9])SF\s*(블랙|BLACK)/g, '세미플랫블랙');
+    pre = pre.replace(/(?<![A-Z0-9])SF\s*(티타늄|TITANIUM)/g, '세미플랫티타늄');
+    let t = pre.replace(/[\s/\.\(\)\[\],]/g, '');
     for (const [a, b] of BASE_REPL_HEAD) {
       t = t.split(a).join(b);
     }
@@ -185,6 +218,8 @@
         cleaned = cleaned.replace(new RegExp('(?<![A-Z0-9])' + escapeRegex(m) + '(?![A-Z0-9])', 'gi'), ' ');
       }
     }
+    // 버전 숫자 결합 (예: 'VENOM 3' → 'VENOM3', '베놈 2' → '베놈2', '르망 4' → '르망4')
+    cleaned = cleaned.replace(/([A-Z가-힣]{2,})\s+(\d)(?![A-Z0-9])/g, '$1$2');
     const raw = cleaned.match(/[가-힣A-Za-z0-9]{2,}/g) || [];
     const out = [];
     const seen = new Set();
@@ -205,7 +240,7 @@
   // §5.1 비교용 정규화 문자열 (별칭 보정 포함)
   function cn(name, config) {
     let t = String(name || '').toUpperCase();
-    const aliases = (config && config.aliases) || {};
+    const aliases = Object.assign({}, BUILTIN_ALIASES, (config && config.aliases) || {});
     const entries = Object.entries(aliases).sort((a, b) => b[0].length - a[0].length);
     for (const [k, v] of entries) {
       if (!k) continue;
@@ -324,7 +359,7 @@
         continue;
       }
 
-      const size = szMatch[1].toUpperCase();
+      const size = normalizeSizeToken(szMatch[1]);
       const baseName = pname.slice(0, szMatch.index).trim();
       const model = modelOf(baseName, models);
       if (!model) continue;
@@ -715,6 +750,17 @@
         };
       }
 
+      if (matched.length === 1 && method === '정확' && keywordScore(matched[0], name, config) <= 0) {
+        // MC 접미사 누락(예: 'C10 LITO MC2' vs 'C10 아스파 MC2')으로 디자인이 전혀 다른 1개 후보만 걸린 경우
+        // 동일 MC 숫자 풀에 디자인명 완전일치 후보(예: 'C10 리토 MC2SF')가 있으면 우선 선택
+        const sameNumPool = cands.filter(b => b.mc && b.mc[0] === mc[0] && b.v2 === v2 && b.carb === carb);
+        const designHits = sameNumPool.filter(b => keywordScore(b, name, config) >= 1.0);
+        if (designHits.length > 0) {
+          matched = designHits;
+          method = 'MC코드 유사';
+        }
+      }
+
       if (matched.length >= 2) {
         const scored = matched.map(b => ({ b, s: keywordScore(b, name, config) }));
         const top = Math.max(...scored.map(x => x.s));
@@ -756,7 +802,7 @@
       }
 
       const fallbackMap = (config && config.color_fallback) || {};
-      const altCol = fallbackMap[col];
+      const altCol = fallbackMap[col] || (col === '세미플랫블랙' ? '매트블랙' : null);
       if (altCol) {
         matched = cands.filter(b => b.solid && b.color === altCol && b.carb === carb);
         if (matched.length > 0) {
@@ -960,8 +1006,44 @@
     return null;
   }
 
+  // 공통:: 옵션 수동매핑 안전성 검증 (오염된 범용 라벨의 타 모델/타 코드 덮어쓰기 차단)
+  function isCommonOptionManualSafe(optLabel, matchedItems, index, context) {
+    const label = String(optLabel || '').trim();
+    if (!label) return false;
+    // 1) 순수 사이즈 토큰('S', 'M', 'L', 'XL', 'XXL', 'XXXL' 등)은 전 상품 공통 1개 품목으로 매핑 불가
+    if (SIZE_TOKEN_RE.test(label)) return false;
+
+    // 2) 라벨 자체에 모델명 또는 쉴드/블루투스 코드가 명시된 경우는 안전한 공통 매핑
+    const labelHasCode = Boolean(extractShieldCode(label, false)) || /(?<![A-Z0-9])(11BC|21B|50B)(?![A-Z0-9])/i.test(label);
+    const labelHasModel = Boolean(modelOf(label, index.models));
+    if (labelHasCode || labelHasModel) return true;
+
+    // 3) 모델/코드 없는 범용 라벨('핀락', '레드', '스모크', '클리어', '단일상품' 등):
+    //    대상 상품의 모델/쉴드코드와 매핑 품목의 모델/쉴드코드가 충돌하면 차단
+    const ctxName = context && context.productName ? String(context.productName) : '';
+    if (!ctxName) return true;
+    const prodCode = extractShieldCode(ctxName, false);
+    const prodModel = modelOf(ctxName, index.models);
+    if (!prodCode && !prodModel) return true;
+
+    const itemNames = (matchedItems || []).map(it => String(typeof it === 'string' ? it : (it.product_name || it.name || '')));
+    if (prodCode) {
+      const targetCodes = itemNames.map(n => extractShieldCode(n, false)).filter(Boolean);
+      if (targetCodes.length > 0 && !targetCodes.some(tc => tc === prodCode || tc.startsWith(prodCode) || prodCode.startsWith(tc))) {
+        return false;
+      }
+    }
+    if (prodModel) {
+      const targetModels = itemNames.map(n => modelOf(n, index.models)).filter(Boolean);
+      if (targetModels.length > 0 && !targetModels.some(tm => tm === prodModel)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   // 옵션·추가상품 수동 매핑 조회 (개별 상품번호::라벨 우선 → 공통::라벨)
-  function lookupOptionManualMap(config, index, keys) {
+  function lookupOptionManualMap(config, index, keys, context = null) {
     const map = (config && config.option_manual_map) || {};
     for (const k of keys) {
       if (!k) continue;
@@ -969,6 +1051,9 @@
       if (!Array.isArray(targetNames) || targetNames.length === 0) continue;
       const matched = index.items.filter(it => targetNames.includes(it.product_name));
       if (matched.length > 0) {
+        if (k.startsWith('공통::') && !isCommonOptionManualSafe(k.slice(4), matched, index, context)) {
+          continue;
+        }
         return {
           items: matched,
           method: k.startsWith('공통::') ? '수동매핑(공통확정)' : '수동매핑(개별확정)',
@@ -1105,7 +1190,7 @@
           `${row.productNo}::${label}`,
           `공통::${label}`,
           `공통::${val}`
-        ]);
+        ], { productName: row.productName });
         const res = optIgnored ? { items: [], method: '', isEstimate: false } : (manualRes || findShield(code, part, index));
         const matchedNames = res.items.map(it => it.product_name);
         const matchedLabel = optIgnored ? '(매핑 해제 · 기존유지)' : (matchedNames.length > 0 ? matchedNames.join(' / ') : '-');
@@ -1340,14 +1425,14 @@
 
         const missingSizeNames = [];
         const confirmedMissingSet = new Set(
-          ((cfg.confirmed_missing_sizes && cfg.confirmed_missing_sizes[pno]) || []).map(s => String(s).toUpperCase())
+          ((cfg.confirmed_missing_sizes && cfg.confirmed_missing_sizes[pno]) || []).map(s => normalizeSizeToken(s))
         );
 
         for (let i = 0; i < optVals.length; i++) {
           const ov = optVals[i];
           const oldVal = parseInt(String(optStks[i] ?? '0').trim(), 10) || 0;
           const m = ov.toUpperCase().match(START_SIZE_RE);
-          const size = m ? m[1].toUpperCase() : (ov.trim().split(/\s+/)[0] || '').toUpperCase();
+          const size = normalizeSizeToken(m ? m[1] : (ov.trim().split(/\s+/)[0] || ''));
 
           let calcNew = oldVal;
           let detail = '';
@@ -1459,7 +1544,7 @@
           const manualRes = optIgnored ? null : lookupOptionManualMap(cfg, index, [
             `${pno}::${ovTrim}`,
             `공통::${ovTrim}`
-          ]);
+          ], { productName: pname });
           const res = optIgnored ? { items: [], method: '', isEstimate: false } : (manualRes || findShield(code, part, index));
           const matchedNames = res.items.map(it => it.product_name);
           const matchedLabel = optIgnored ? '(매핑 해제 · 기존유지)' : (matchedNames.length > 0 ? matchedNames.join(' / ') : '-');
@@ -1690,7 +1775,7 @@
     const globalRe = new RegExp('(?:^|[\\s\\(\\[\\/\\-,])' + SIZES_PATTERN + '(?=$|[\\s\\)\\]\\/\\-,])', 'gi');
     let gm;
     while ((gm = globalRe.exec(withoutMeasure)) !== null) {
-      allMatches.push({ size: gm[1].toUpperCase(), index: gm.index, full: gm[0] });
+      allMatches.push({ size: normalizeSizeToken(gm[1]), index: gm.index, full: gm[0] });
     }
 
     let size = null;
@@ -1716,10 +1801,17 @@
     if (n.includes('블루투스') || n.includes('스마트HJC') || /11BC|11BS|21B|50B/i.test(n)) return 'bluetooth';
     if (n.includes('내피') || n.includes('볼패드') || n.includes('칙패드')) return 'liner';
     if (n.includes('쉴드') || n.includes('핀락') || n.includes('기어판') || n.includes('기어플레이트') || n.includes('사이드커버') || n.includes('선바이저')) {
-      // "썬바이저 내장 헬멧" / "썬쉴드 ... 헬멧" 같은 경우는 헬멧임!
-      const withoutSunShield = n.replace(/썬쉴드|선쉴드|썬바이저|선바이저/g, '');
-      if ((n.includes('헬멧') || n.includes('오픈페이스') || n.includes('풀페이스') || n.includes('시스템')) &&
-          !withoutSunShield.includes('쉴드') && !withoutSunShield.includes('핀락') && !withoutSunShield.includes('기어판')) {
+      // "썬바이저 내장 헬멧" / "핀락 렌즈 포함 헬멧" / "와이드 쉴드 풀페이스" 같은 헬멧 본품 스펙 문구 제외
+      const withoutHelmetFeature = n.replace(/썬쉴드|선쉴드|썬바이저|선바이저|핀락렌즈포함|핀락포함|와이드쉴드/g, '');
+      const hasHelmetTypeWord = n.includes('헬멧') || n.includes('오픈페이스') || n.includes('풀페이스') || n.includes('시스템');
+      if (hasHelmetTypeWord &&
+          !withoutHelmetFeature.includes('쉴드') && !withoutHelmetFeature.includes('핀락') && !withoutHelmetFeature.includes('기어판')) {
+        return 'helmet';
+      }
+      // 옵션에 쉴드코드/부품명이 없고 헬멧 사이즈가 2개 이상이면 헬멧 본품으로 분류
+      const hasPartOpt = (optionNames || []).some(o => SHIELD_CODE_ANY_RE.test(String(o || '')) || Boolean(partOf(String(o || ''))));
+      const sizeOptCount = (optionNames || []).filter(o => extractSizeAndDesign(o).size !== null).length;
+      if (hasHelmetTypeWord && !hasPartOpt && sizeOptCount >= 2) {
         return 'helmet';
       }
       return 'parts';
@@ -1841,6 +1933,22 @@
         }, index, config);
 
         if ((optGrp.bases || []).length > 0) {
+          // 옵션 색상이 폴백 추정(예: MATT BLACK → 세미플랫블랙)이지만 상품명 본문에 동일 품목의 정확 색상이 이미 명시된 경우 정상 확정으로 승격
+          if (optGrp.isEstimate && optHasColor && !optHasMc) {
+            const prodGrp = findHelmetGroup({
+              productNo,
+              productName,
+              sellerCode,
+              sellerBarcode
+            }, index, config);
+            if (!prodGrp.isEstimate && (prodGrp.bases || []).length > 0) {
+              const optNames = new Set(optGrp.bases.map(b => b.name));
+              const sameTarget = prodGrp.bases.every(b => optNames.has(b.name)) && prodGrp.bases.length === optGrp.bases.length;
+              if (sameTarget) {
+                return prodGrp;
+              }
+            }
+          }
           return optGrp;
         }
         // 옵션에 명확한 색상이 지정되었는데 매칭 실패 시, 상품명의 다른 대표 색상으로 오매칭되는 폴백 차단
@@ -1921,6 +2029,15 @@
       // 쿠팡 대표색상 속성이므로 단색 솔리드 옵션으로 덮어쓰지 않음
       if (dispOptDesign && mcOf(dispCore) && !mcOf(dispOptDesign) && colorOf(dispOptDesign, cfg) !== null) {
         dispOptDesign = '';
+      }
+      // 단색 헬멧 본문에 구체적 색상('메탈블랙', '세미플랫블랙', '매트블랙', '펄화이트' 등)이 이미 있는데
+      // 꼬리에 상위 범용 색상(', SOLID BLACK', ', 화이트' 등)만 붙은 경우 본문의 구체적 색상을 보존
+      if (dispOptDesign && !mcOf(dispOptDesign)) {
+        const coreCol = colorOf(dispCoreForMatch, cfg);
+        const tailCol = colorOf(dispOptDesign, cfg);
+        if (coreCol && tailCol && coreCol !== tailCol && coreCol.endsWith(tailCol)) {
+          dispOptDesign = '';
+        }
       }
       const dispGrp = dispOptDesign
         ? findHelmetGroupWithOption(dispCoreForMatch, dispOptDesign, index, cfg, { productNo: '__disp__' })
@@ -2160,10 +2277,21 @@
 
       // 복합 옵션(한 상품 내 여러 디자인/MC코드/유광·무광 존재) 판별
       const distinctDesigns = new Set(parsedOpts.map(p => p.designPart).filter(Boolean));
+      const distinctMcs = new Set(
+        Array.from(distinctDesigns).map(d => {
+          const m = mcOf(d);
+          return m ? `${m[0]}${m[1]}` : null;
+        }).filter(Boolean)
+      );
+      const distinctColors = new Set(
+        Array.from(distinctDesigns).map(d => colorOf(d, cfg)).filter(Boolean)
+      );
+      const hasMultipleDistinctDesigns = distinctMcs.size >= 2 || distinctColors.size >= 2;
       const hasDesignInfoInOpt = Array.from(distinctDesigns).some(d =>
         Boolean(mcOf(d)) || d.includes('유광') || d.includes('무광') || colorOf(d, cfg) !== null || distinctDesigns.size >= 2
       );
-      const isMultiDesignHelmet = category === 'helmet' && hasAnySize && hasDesignInfoInOpt && !cfg.manual_map[pno];
+      // 명백한 다중 MC/다중 색상 복합옵션 상품은 잘못 저장된 상품단위 manual_map[pno]가 있더라도 옵션별 매칭 우선
+      const isMultiDesignHelmet = category === 'helmet' && hasAnySize && hasDesignInfoInOpt && (!cfg.manual_map[pno] || hasMultipleDistinctDesigns);
 
       let prodNewTotal = 0;
       let failOpts = 0;
@@ -2268,7 +2396,7 @@
           }
 
           const confirmedSet = new Set(
-            ((cfg.confirmed_missing_sizes && cfg.confirmed_missing_sizes[pno]) || []).map(s => String(s).toUpperCase())
+            ((cfg.confirmed_missing_sizes && cfg.confirmed_missing_sizes[pno]) || []).map(s => normalizeSizeToken(s))
           );
           const fixedHit = checkFixedStock(cfg, [`${pno}:${ovRaw}`, `${pno}:${size}`, it.optionId ? `${pno}:${it.optionId}` : '']);
 
@@ -2315,12 +2443,19 @@
             methodSet.add('옵션 매핑 해제');
           } else {
             if (!designGroupCache.has(dKey)) {
-              // option_manual_map에서 헬멧 Base 조회 우선
-              const manualOptTargets = (cfg.option_manual_map && (cfg.option_manual_map[mapKey] || cfg.option_manual_map[`공통::${dKey}`])) || null;
+              // option_manual_map에서 헬멧 Base 조회 우선 (공통:: 키는 안전성 검증 통과 시에만 적용)
+              const optMap = cfg.option_manual_map || {};
+              const individualTargets = optMap[mapKey];
+              const commonTargets = optMap[`공통::${dKey}`];
               let grp;
-              if (Array.isArray(manualOptTargets) && manualOptTargets.length > 0) {
-                const bases = manualOptTargets.map(bn => index.baseMap.get(bn)).filter(Boolean);
+              if (Array.isArray(individualTargets) && individualTargets.length > 0) {
+                const bases = individualTargets.map(bn => index.baseMap.get(bn)).filter(Boolean);
                 if (bases.length > 0) {
+                  grp = { bases, method: '수동매핑(복합옵션)', isEstimate: false, isNewModel: false, aliasCandidates: [] };
+                }
+              } else if (Array.isArray(commonTargets) && commonTargets.length > 0) {
+                const bases = commonTargets.map(bn => index.baseMap.get(bn)).filter(Boolean);
+                if (bases.length > 0 && isCommonOptionManualSafe(dKey, bases, index, { productName: cleanPname })) {
                   grp = { bases, method: '수동매핑(복합옵션)', isEstimate: false, isNewModel: false, aliasCandidates: [] };
                 }
               }
@@ -2353,7 +2488,7 @@
             const confirmedSet = new Set([
               ...((cfg.confirmed_missing_sizes && cfg.confirmed_missing_sizes[pno]) || []),
               ...((cfg.confirmed_missing_sizes && cfg.confirmed_missing_sizes[mapKey]) || [])
-            ].map(s => String(s).toUpperCase()));
+            ].map(s => normalizeSizeToken(s)));
 
             const fixedHit = checkFixedStock(cfg, [`${pno}:${ovRaw}`, it.optionId ? `${pno}:${it.optionId}` : '']);
             if (fixedHit) {
@@ -2437,7 +2572,7 @@
                 it.optionId ? `${pno}::${it.optionId}` : '',
                 `${pno}::${optKeyLabel}`,
                 `공통::${optKeyLabel}`
-              ]);
+              ], { productName: cleanPname });
               if (!res && isSingleItemProduct) {
                 const manualNames = (cfg.manual_map && cfg.manual_map[pno]) || findManualByName(rawPname, cfg);
                 if (Array.isArray(manualNames) && manualNames.length > 0) {

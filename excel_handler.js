@@ -621,7 +621,7 @@
     const idColHeader = channel === 'cafe24' ? '상품코드' : (channel === 'coupang' ? '업체상품 ID' : '상품번호');
     const optIdColHeader = channel === 'cafe24' ? '품목코드' : (channel === 'coupang' ? '옵션 ID' : null);
 
-    wb.creator = 'HJC Multi-Channel Inventory Matcher v3.0';
+    wb.creator = 'HJC Multi-Channel Inventory Matcher v3.07';
     wb.created = new Date();
 
     const FILL = {

@@ -740,6 +740,16 @@
     `).join('');
   }
 
+  // 공통:: 일괄 매핑 허용 여부 — 모델명 또는 쉴드/블루투스 코드가 옵션 표기 자체에 포함된 경우에만 허용
+  function canUseBulkOptionMap(optionValue) {
+    const raw = String(optionValue || '').trim();
+    if (!raw) return false;
+    if (/^(4XL|3XL|2XL|XXXXL|XXXL|XXL|XL|3XS|2XS|XXXS|XXS|XS|S|M|L)$/i.test(raw)) return false;
+    if (/(HJ-\d+[A-Z]?|XD-\d+|(?<![A-Z0-9])(11BC|21B|50B)(?![A-Z0-9]))/i.test(raw)) return true;
+    if (/(?:RPHA|알파)\s*\d+S?|FG\s*-?\s*JET|CH\s*-?\s*\d+|CL\s*-?\s*\d+|(?:IS|LS)\s*-?\s*2|CS\s*-?\s*[A-Z0-9]+|(?<![A-Z0-9])[CFIV]\d{2,3}(?![A-Z0-9])/i.test(raw)) return true;
+    return false;
+  }
+
   function matchesSearch(fields, q) {
     if (!q) return true;
     const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -824,7 +834,7 @@
               <span>${esc(c.displayName || c.name)}</span>
               <span class="cand-meta">점수 ${c.score} · 매장 ${c.totalStore} · 본사 ${c.hqAny ? 'O' : 'X'}</span>
             </button>
-            ${isOptTarget && dupCnt >= 2 ? `
+            ${isOptTarget && dupCnt >= 2 && canUseBulkOptionMap(item.optionValue) ? `
               <button class="cand-bulk-btn"
                 data-quick-map-pno="${esc(item.productNo)}"
                 data-quick-map-base="${esc(c.name)}"
@@ -857,11 +867,13 @@
                   data-open-pick-pno="${esc(item.productNo)}"
                   data-open-pick-name="${esc(item.productName)}"
                   data-open-pick-type="${esc(item.targetType)}"
-                  data-open-pick-opt="${esc(item.optionValue)}">🔎 ${isMissingSize ? '다른 재고로 변경 검색' : '재고 직접 검색 지정'}</button>
+                  data-open-pick-opt="${esc(item.optionValue)}"
+                  data-open-pick-confirm-key="${esc(confirmKey)}">🔎 ${isMissingSize ? '다른 재고로 변경 검색' : '재고 직접 검색 지정'}</button>
                 <button class="btn btn-ghost btn-xs"
                   data-dismiss-queue-pno="${esc(item.productNo)}"
                   data-dismiss-queue-type="${esc(item.targetType)}"
                   data-dismiss-queue-opt="${esc(item.optionValue)}"
+                  data-dismiss-queue-confirm-key="${esc(confirmKey)}"
                   title="매칭하지 않고 기존 재고를 유지한 채 정상 처리하여 확인 큐에서 제외합니다">🚫 매칭 해제 (정상처리)</button>
               </div>
             </td>
@@ -1146,28 +1158,36 @@
   }
 
   // 수동 매핑 직접 검색 모달
-  function openManualPickModal(productNo, productName, targetType, optionValue = '') {
+  function openManualPickModal(productNo, productName, targetType, optionValue = '', confirmKey = '') {
     const sess = curSession();
     if (!sess.lastResult) return;
     const bag = curChannelBag();
     const meta = curChannelMeta();
-    const isOptTarget = targetType === 'addon' || targetType === 'shield-option' || targetType === 'helmet-group';
-    const isHelmetGroup = targetType === 'helmet-group';
-    state.pickContext = { productNo, productName, targetType, optionValue, isOptTarget, isHelmetGroup };
+    const ckStr = String(confirmKey || '');
+    const isCompositeSize = targetType === 'helmet-size' && ckStr.includes('::');
+    const effectiveOptVal = isCompositeSize ? ckStr.slice(ckStr.indexOf('::') + 2) : optionValue;
+    const isOptTarget = targetType === 'addon' || targetType === 'shield-option' || targetType === 'helmet-group' || isCompositeSize;
+    const isHelmetGroup = targetType === 'helmet-group' || isCompositeSize;
+    const allowBulk = isOptTarget && !isHelmetGroup && canUseBulkOptionMap(effectiveOptVal);
+    state.pickContext = { productNo, productName, targetType, optionValue: effectiveOptVal, isOptTarget, isHelmetGroup, allowBulk };
 
     if (isOptTarget) {
       const optMap = bag.option_manual_map || {};
-      const existing = optMap[`${productNo}::${optionValue}`] || optMap[`공통::${optionValue}`] || [];
+      const existing = optMap[`${productNo}::${effectiveOptVal}`] || (allowBulk ? optMap[`공통::${effectiveOptVal}`] : null) || [];
       state.pickSelected = [...existing];
-      el.pickTargetInfo.innerHTML = `<strong>${esc(productName)}</strong> <span class="sub-text">[${esc(meta.name)}] ${esc(meta.idLabel)}: ${esc(productNo)} · 대상: <strong>${esc(optionValue)}</strong></span>`;
+      el.pickTargetInfo.innerHTML = `<strong>${esc(productName)}</strong> <span class="sub-text">[${esc(meta.name)}] ${esc(meta.idLabel)}: ${esc(productNo)} · 대상: <strong>${esc(effectiveOptVal)}</strong></span>`;
       if (isHelmetGroup) {
         el.pickBulkOptionRow.classList.add('hidden');
         el.pickBulkCheck.checked = false;
         el.pickTypeFilter.value = 'helmet';
       } else {
-        el.pickBulkOptionRow.classList.remove('hidden');
-        el.pickBulkLabel.textContent = `같은 표기('${optionValue}') 전체 상품에 일괄 적용`;
-        el.pickBulkCheck.checked = true;
+        if (allowBulk) {
+          el.pickBulkOptionRow.classList.remove('hidden');
+          el.pickBulkLabel.textContent = `같은 표기('${effectiveOptVal}') 전체 상품에 일괄 적용`;
+        } else {
+          el.pickBulkOptionRow.classList.add('hidden');
+        }
+        el.pickBulkCheck.checked = false;
         el.pickTypeFilter.value = 'all';
       }
     } else {
@@ -1175,6 +1195,7 @@
       state.pickSelected = [...existing];
       el.pickTargetInfo.innerHTML = `<strong>${esc(productName)}</strong> <span class="sub-text">[${esc(meta.name)}] ${esc(meta.idLabel)}: ${esc(productNo)}</span>`;
       el.pickBulkOptionRow.classList.add('hidden');
+      el.pickBulkCheck.checked = false;
       el.pickTypeFilter.value = targetType === 'single' ? 'all' : 'helmet';
     }
 
@@ -1770,13 +1791,16 @@
         const pno = dismissBtn.dataset.dismissQueuePno;
         const targetType = dismissBtn.dataset.dismissQueueType || 'helmet';
         const optVal = dismissBtn.dataset.dismissQueueOpt || '';
+        const confirmKey = dismissBtn.dataset.dismissQueueConfirmKey || '';
+        const isCompositeSize = targetType === 'helmet-size' && confirmKey.includes('::');
+        const effectiveOptVal = isCompositeSize ? confirmKey.slice(confirmKey.indexOf('::') + 2) : optVal;
         pushUndoSnapshot(`상품 ${pno} 매칭 해제`);
-        if (targetType === 'addon' || targetType === 'shield-option' || targetType === 'helmet-group') {
-          if (bag.option_manual_map) delete bag.option_manual_map[`${pno}::${optVal}`];
+        if (targetType === 'addon' || targetType === 'shield-option' || targetType === 'helmet-group' || isCompositeSize) {
+          if (bag.option_manual_map) delete bag.option_manual_map[`${pno}::${effectiveOptVal}`];
           const set = new Set(bag.ignored_options || []);
-          set.add(`${pno}::${optVal}`);
+          set.add(`${pno}::${effectiveOptVal}`);
           bag.ignored_options = Array.from(set);
-          showToast(`상품 ${pno} '${optVal}' 매칭 해제 (기존재고 유지 · 정상처리)`, 4500, { allowUndo: true });
+          showToast(`상품 ${pno} '${effectiveOptVal}' 매칭 해제 (기존재고 유지 · 정상처리)`, 4500, { allowUndo: true });
         } else {
           delete bag.manual_map[pno];
           const set = new Set((bag.ignore_products || []).map(String));
@@ -1796,20 +1820,28 @@
         const targetType = quickBtn.dataset.quickMapType || 'helmet';
         const optVal = quickBtn.dataset.quickMapOpt || '';
         const confirmKey = quickBtn.dataset.quickMapConfirmKey || pno;
-        const isBulk = quickBtn.dataset.quickMapBulk === '1';
+        const isCompositeSize = targetType === 'helmet-size' && confirmKey.includes('::');
+        const effectiveOptVal = isCompositeSize ? confirmKey.slice(confirmKey.indexOf('::') + 2) : optVal;
+        const isBulk = quickBtn.dataset.quickMapBulk === '1' && !isCompositeSize && canUseBulkOptionMap(effectiveOptVal);
         const missingSizes = (quickBtn.dataset.quickMapMissing || '').split(',').map(s => s.trim()).filter(Boolean);
         pushUndoSnapshot(`매핑 확정 (${baseName})`);
 
-        if (targetType === 'addon' || targetType === 'shield-option' || targetType === 'helmet-group') {
+        if (targetType === 'addon' || targetType === 'shield-option' || targetType === 'helmet-group' || isCompositeSize) {
           if (!bag.option_manual_map) bag.option_manual_map = {};
-          const mapKey = isBulk ? `공통::${optVal}` : `${pno}::${optVal}`;
+          const mapKey = isBulk ? `공통::${effectiveOptVal}` : `${pno}::${effectiveOptVal}`;
           bag.option_manual_map[mapKey] = [baseName];
-          bag.ignored_options = (bag.ignored_options || []).filter(k => k !== mapKey && k !== `${pno}::${optVal}`);
+          bag.ignored_options = (bag.ignored_options || []).filter(k => k !== mapKey && k !== `${pno}::${effectiveOptVal}`);
+          if (isCompositeSize && missingSizes.length > 0) {
+            if (!bag.confirmed_missing_sizes) bag.confirmed_missing_sizes = {};
+            const prev = new Set(bag.confirmed_missing_sizes[confirmKey] || []);
+            missingSizes.forEach(s => prev.add(s));
+            bag.confirmed_missing_sizes[confirmKey] = Array.from(prev);
+          }
           Config.saveConfig(state.config);
           showToast(
             isBulk
-              ? `'${optVal}' 동일 항목 전체 → '${baseName}' 일괄 확정`
-              : `상품 ${pno} '${optVal}' → '${baseName}' 확정 완료`,
+              ? `'${effectiveOptVal}' 동일 항목 전체 → '${baseName}' 일괄 확정`
+              : `상품 ${pno} '${effectiveOptVal}' → '${baseName}' 확정 완료`,
             4500,
             { allowUndo: true }
           );
@@ -1835,7 +1867,8 @@
           pickBtn.dataset.openPickPno,
           pickBtn.dataset.openPickName,
           pickBtn.dataset.openPickType,
-          pickBtn.dataset.openPickOpt || ''
+          pickBtn.dataset.openPickOpt || '',
+          pickBtn.dataset.openPickConfirmKey || ''
         );
         return;
       }
@@ -1895,10 +1928,10 @@
     el.clearManualMapBtn.addEventListener('click', () => {
       if (!state.pickContext) return;
       const bag = curChannelBag();
-      const { productNo, optionValue, isOptTarget, isHelmetGroup } = state.pickContext;
+      const { productNo, optionValue, isOptTarget, isHelmetGroup, allowBulk } = state.pickContext;
       pushUndoSnapshot(`상품 ${productNo} 수동 매핑 해제`);
       if (isOptTarget) {
-        const useBulk = !isHelmetGroup && el.pickBulkCheck.checked;
+        const useBulk = !isHelmetGroup && allowBulk && el.pickBulkCheck.checked;
         if (bag.option_manual_map) {
           delete bag.option_manual_map[`${productNo}::${optionValue}`];
           if (useBulk) delete bag.option_manual_map[`공통::${optionValue}`];
@@ -1920,11 +1953,11 @@
     el.confirmManualPickBtn.addEventListener('click', () => {
       if (!state.pickContext) return;
       const bag = curChannelBag();
-      const { productNo, optionValue, isOptTarget, isHelmetGroup } = state.pickContext;
+      const { productNo, optionValue, isOptTarget, isHelmetGroup, allowBulk } = state.pickContext;
       pushUndoSnapshot(`상품 ${productNo} 직접 검색 매핑 저장`);
       if (isOptTarget) {
         if (!bag.option_manual_map) bag.option_manual_map = {};
-        const useBulk = !isHelmetGroup && el.pickBulkCheck.checked;
+        const useBulk = !isHelmetGroup && allowBulk && el.pickBulkCheck.checked;
         const key = useBulk ? `공통::${optionValue}` : `${productNo}::${optionValue}`;
         if (state.pickSelected.length === 0) {
           delete bag.option_manual_map[key];
